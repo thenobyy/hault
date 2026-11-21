@@ -28,7 +28,7 @@ export default function SettingsPage() {
   }
 
   async function saveSettings(value: boolean, setting: string) {
-    console.log(value);
+    value;
     switch (setting) {
       case "app_lock":
         setFaceID(value);

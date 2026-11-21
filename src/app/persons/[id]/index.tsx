@@ -2,17 +2,20 @@ import ImageCropper from "@/components/image-cropper";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
 import { getFilenameFromPath, getFullImagePath, lockSuppression, saveImagePermanently } from "@/components/utils";
+import VideoThumbnail from "@/components/VideoThumbnail";
 import * as Sentry from "@sentry/react-native";
 import { BlurView } from "expo-blur";
 import { File, Paths } from "expo-file-system";
+import { Image } from "expo-image";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import type { ImagePickerAsset } from "expo-image-picker";
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import * as Sharing from "expo-sharing";
+import * as VideoThumbnails from "expo-video-thumbnails";
 import { Crop, RotateCcw, Share, Trash, X } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { Alert, Button, ImageBackground, Pressable, StyleSheet, TextInput, View } from "react-native";
+import { Alert, Button, Pressable, StyleSheet, TextInput, View } from "react-native";
 import ImageView from "react-native-image-viewing";
 import { KeyboardAwareScrollView } from "react-native-keyboard-controller";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -29,7 +32,9 @@ type User = {
 };
 
 interface GalaryImages extends ImagePickerAsset {
+  id?: number;
   pos: number;
+  thumbnail?: string;
   dbId?: number;
 }
 
@@ -47,11 +52,17 @@ export default function Persons() {
   const [croppingIndex, setCroppingIndex] = useState<number | null>(null);
 
   const [image, setImage] = useState<string>("");
+  const [mediaType, setMediaType] = useState<string>("");
   const [mainImageView, setMainImageView] = useState<GalaryImages[]>([]);
   const [galaryImages, setGalaryImages] = useState<GalaryImages[]>([]);
   const [originalGalaryImages, setOriginalGalaryImages] = useState<GalaryImages[]>([]);
   const router = useRouter();
   const { id } = useLocalSearchParams();
+
+  function getThumbnail(sourceFilename: string) {
+    const result = VideoThumbnails.getThumbnailAsync(sourceFilename);
+    return result;
+  }
 
   async function getPersonData() {
     const result = await db.getFirstAsync<User>("SELECT * FROM persons WHERE id = ?", [id as string]);
@@ -76,17 +87,22 @@ export default function Persons() {
       setMainImageView(mimgis);
     }
 
-    const galary = await db.getAllAsync<{ id: number; person_id: number; file_path: string; position: number }>(
-      "SELECT * FROM photos WHERE person_id = ? ORDER BY position ASC",
-      [id as string],
-    );
+    const galary = await db.getAllAsync<{
+      id: number;
+      person_id: number;
+      file_path: string;
+      position: number;
+      type: string;
+    }>("SELECT * FROM photos WHERE person_id = ? ORDER BY position ASC", [id as string]);
     if (galary) {
       const fullPathImages = galary.map(
         (g) =>
           ({
+            id: g.id,
             uri: getFullImagePath(g.file_path),
             fileName: g.file_path,
             pos: g.position,
+            type: g.type,
             dbId: g.id,
           }) as GalaryImages,
       );
@@ -108,7 +124,7 @@ export default function Persons() {
     }
     lockSuppression.current = true;
     let result = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ["images", "videos"],
+      mediaTypes: ["images"],
       allowsMultipleSelection: false,
       allowsEditing: true,
       quality: 1,
@@ -117,6 +133,7 @@ export default function Persons() {
 
     if (!result.canceled) {
       setImage(result.assets[0].uri as string);
+      setMediaType(result.assets[0].type as string);
     }
   };
 
@@ -153,8 +170,18 @@ export default function Persons() {
 
     for (let i = 0; i < result.assets.length; i++) {
       try {
-        const filename = await saveImagePermanently(result.assets[i].uri, Number(id), Date.now() + i);
-        copiedAssets.push({ ...result.assets[i], uri: getFullImagePath(filename), pos: i });
+        const filename = await saveImagePermanently(
+          result.assets[i].uri,
+          Number(id),
+          Date.now() + i,
+          result.assets[i].type as string,
+        );
+        copiedAssets.push({
+          ...result.assets[i],
+          uri: getFullImagePath(filename),
+          pos: i,
+          type: result.assets[i].type,
+        });
       } catch (e) {
         console.log("Konnte Datei nicht kopieren, überspringe:", result.assets[i].uri, e);
         Sentry.captureException(e);
@@ -181,8 +208,8 @@ export default function Persons() {
     let finalMainImgFilename: string;
 
     if (isNewMainImg) {
-      finalMainImgFilename = await saveImagePermanently(image, Number(personId), 0);
-      console.log(finalMainImgFilename);
+      finalMainImgFilename = await saveImagePermanently(image, Number(personId), 0, mediaType);
+      finalMainImgFilename;
 
       if (oldMainImgFilename && oldMainImgFilename !== finalMainImgFilename) {
         try {
@@ -223,10 +250,11 @@ export default function Persons() {
 
     for (const [index, item] of galaryImages.entries()) {
       const filename = getFilenameFromPath(item.uri);
-      await db.runAsync("INSERT INTO photos (person_id, file_path, position) VALUES (?, ?, ?)", [
+      await db.runAsync("INSERT INTO photos (person_id, file_path, position, type) VALUES (?, ?, ?, ?)", [
         personId,
         filename,
         index,
+        item.type as string,
       ]);
     }
 
@@ -301,7 +329,7 @@ export default function Persons() {
       const rendered = await context.renderAsync();
       const result = await rendered.saveAsync({ format: SaveFormat.PNG });
 
-      const newFileName = await saveImagePermanently(result.uri, Number(personId), index);
+      const newFileName = await saveImagePermanently(result.uri, Number(personId), index, mediaType);
 
       // Nur wenn das Bild schon gespeichert ist (dbId vorhanden), die DB aktualisieren.
       // Frisch hinzugefügte, noch ungespeicherte Bilder existieren noch nicht in "photos"
@@ -417,7 +445,7 @@ export default function Persons() {
                 overflow: "hidden",
               }}
             >
-              <ImageBackground src={image} style={{ height: "100%" }}></ImageBackground>
+              <Image source={image} style={{ height: "100%" }}></Image>
             </Pressable>
           </View>
           <View style={{ width: "100%", gap: 6 }}>
@@ -475,36 +503,51 @@ export default function Persons() {
               disabled={!editable}
             >
               <View style={{ width: "100%", flexDirection: "row", flexWrap: "wrap" }}>
-                {galaryImages.map((item, index) => (
-                  <View key={item.assetId ?? item.uri} style={{ width: "33.33%", aspectRatio: 1 / 1 }}>
-                    <Pressable
-                      style={{ width: "100%", height: "100%" }}
-                      onPress={() => {
-                        setSelectedIndex(index);
-                        setIsVisible(true);
-                      }}
-                    >
-                      <ImageBackground src={item.uri} style={{ width: "100%", height: "100%" }} />
-                    </Pressable>
+                {galaryImages.map((item, index) => {
+                  //  (item.uri);
+                  return (
+                    <View key={item.assetId ?? item.uri} style={{ width: "33.33%", aspectRatio: 1 / 1 }}>
+                      {item.type === "video" ? (
+                        <Pressable
+                          style={{ width: "100%", height: "100%" }}
+                          onPress={() => {
+                            router.navigate(`/persons/${id}/${item.id}`);
+                          }}
+                        >
+                          <VideoThumbnail uri={item.uri} />
+                        </Pressable>
+                      ) : (
+                        <Pressable
+                          style={{ width: "100%", height: "100%" }}
+                          onPress={() => {
+                            setSelectedIndex(index);
+                            setIsVisible(true);
+                          }}
+                        >
+                          <Image source={item.uri} style={{ width: "100%", height: "100%" }} />
+                        </Pressable>
+                      )}
 
-                    {editable && (
-                      <Pressable
-                        onPress={() => removeGalaryImage(index)}
-                        style={{
-                          position: "absolute",
-                          top: 4,
-                          right: 4,
-                          backgroundColor: "black",
-                          borderRadius: 12,
-                        }}
-                      >
-                        <X size={16} color="white" />
-                      </Pressable>
-                    )}
-                  </View>
-                ))}
+                      {editable && (
+                        <Pressable
+                          onPress={() => removeGalaryImage(index)}
+                          style={{
+                            position: "absolute",
+                            top: 4,
+                            right: 4,
+                            backgroundColor: "black",
+                            borderRadius: 12,
+                          }}
+                        >
+                          <X size={16} color="white" />
+                        </Pressable>
+                      )}
+                    </View>
+                  );
+                })}
               </View>
             </Pressable>
+
             <ImageView
               images={mainImageView}
               imageIndex={0}
@@ -536,8 +579,9 @@ export default function Persons() {
                 );
               }}
             />
+
             <ImageView
-              images={galaryImages}
+              images={galaryImages.filter((type) => type.type == "image")}
               imageIndex={selectedIndex}
               visible={isVisible}
               onRequestClose={() => setIsVisible(false)}

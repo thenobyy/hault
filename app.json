@@ -78,7 +78,8 @@
           "project": "hault",
           "organization": "richlack-webdesign"
         }
-      ]
+      ],
+      "expo-video"
     ],
     "experiments": {
       "typedRoutes": true,

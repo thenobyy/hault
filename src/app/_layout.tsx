@@ -92,7 +92,7 @@ export default function RootLayout() {
 
   if (!isAuthenticated) {
     return (
-      <ThemedView style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
+      <ThemedView style={{ flex: 1, justifyContent: "center", alignItems: "center", position: "absolute", inset: 0 }}>
         <AnimatedSplashOverlay />
         <ThemedText>App gesperrt!</ThemedText>
         <Button title="Entsperren" onPress={authenticate} />
@@ -101,34 +101,60 @@ export default function RootLayout() {
   }
 
   return (
-    <KeyboardProvider>
-      <AnimatedSplashOverlay />
-      <Stack screenOptions={{ headerShown: false }}>
-        <Stack.Screen
-          name="(tabs)"
-          options={
-            {
-              // gestureDirection: "vertical",
+    <>
+      {/* {!isAuthenticated && (
+        <ThemedView
+          style={{
+            flex: 1,
+            justifyContent: "center",
+            alignItems: "center",
+            position: "absolute",
+            inset: 0,
+            zIndex: 1000,
+          }}
+        >
+          <AnimatedSplashOverlay />
+          <ThemedText>App gesperrt!</ThemedText>
+          <Button title="Entsperren" onPress={authenticate} />
+        </ThemedView>
+      )} */}
+      <KeyboardProvider>
+        <AnimatedSplashOverlay />
+
+        <Stack screenOptions={{ headerShown: false }}>
+          <Stack.Screen
+            name="(tabs)"
+            options={
+              {
+                // gestureDirection: "vertical",
+              }
             }
-          }
-        />
-        <Stack.Screen
-          name="new_person"
-          options={{
-            presentation: "fullScreenModal",
-            // fullScreenGestureEnabled: true,
-            // gestureDirection: "vertical",
-          }}
-        />
-        <Stack.Screen
-          name="persons/[id]"
-          options={{
-            presentation: "fullScreenModal",
-            // fullScreenGestureEnabled: true,
-            // gestureDirection: "vertical",
-          }}
-        />
-      </Stack>
-    </KeyboardProvider>
+          />
+          <Stack.Screen
+            name="new_person"
+            options={{
+              presentation: "fullScreenModal",
+              // fullScreenGestureEnabled: true,
+              // gestureDirection: "vertical",
+            }}
+          />
+          <Stack.Screen
+            name="persons/[id]"
+            options={{
+              presentation: "fullScreenModal",
+              // fullScreenGestureEnabled: true,
+              // gestureDirection: "vertical",
+            }}
+          />
+          <Stack.Screen
+            name="persons/[id]/[videoID]/index"
+            options={{
+              presentation: "modal",
+              gestureDirection: "vertical",
+            }}
+          />
+        </Stack>
+      </KeyboardProvider>
+    </>
   );
 }

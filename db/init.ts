@@ -97,6 +97,14 @@ export async function initDatabase() {
     version = 7;
   }
 
+  if (version === 7) {
+    
+    await db.execAsync(`
+      ALTER TABLE photos ADD COLUMN type TEXT;
+      PRAGMA user_version = 8;
+      `)
+    version = 8;
+  }
 
   return db;
 }
