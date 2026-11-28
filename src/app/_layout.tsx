@@ -1,7 +1,6 @@
 import { AnimatedSplashOverlay } from "@/components/animated-icon";
 import { ThemedText } from "@/components/themed-text";
 import { ThemedView } from "@/components/themed-view";
-import { lockSuppression } from "@/components/utils";
 import * as Sentry from "@sentry/react-native";
 import { useDrizzleStudio } from "expo-drizzle-studio-plugin";
 import * as LocalAuthentication from "expo-local-authentication";
@@ -16,6 +15,18 @@ import "../../global.css";
 
 SplashScreen.preventAutoHideAsync();
 
+Sentry.init({
+  dsn: "https://53fd710bd934b9d5e15bc60b5a6e064d@o4508585788833792.ingest.de.sentry.io/4512074411278416",
+  sendDefaultPii: false,
+  enableLogs: true,
+  replaysSessionSampleRate: 0.1,
+  replaysOnErrorSampleRate: 1,
+  integrations: [Sentry.mobileReplayIntegration(), Sentry.feedbackIntegration()],
+});
+
+// So lange darf die App im Hintergrund sein, ohne dass erneut entsperrt werden muss
+const LOCK_AFTER_MS = 30_000;
+
 interface UserSettings {
   id: number;
   app_lock: number;
@@ -26,40 +37,30 @@ export default function RootLayout() {
   useDrizzleStudio(db);
   const [dbReady, setDbReady] = useState(false);
   const [isAuthenticated, setAuthenticated] = useState(false);
+
   const appState = useRef(AppState.currentState);
-  let settings: UserSettings;
-  const suppressLock = useRef(false);
-
-  Sentry.init({
-    dsn: "https://53fd710bd934b9d5e15bc60b5a6e064d@o4508585788833792.ingest.de.sentry.io/4512074411278416",
-
-    // Adds more context data to events (IP address, cookies, user, etc.)
-    // For more information, visit: https://docs.sentry.io/platforms/react-native/data-management/data-collected/
-    sendDefaultPii: false,
-
-    // Enable Logs
-    enableLogs: true,
-
-    // Configure Session Replay
-    replaysSessionSampleRate: 0.1,
-    replaysOnErrorSampleRate: 1,
-    integrations: [Sentry.mobileReplayIntegration(), Sentry.feedbackIntegration()],
-
-    // uncomment the line below to enable Spotlight (https://spotlightjs.com)
-    // spotlight: __DEV__,
-  });
-
-  async function authenticate() {
-    settings = await getSettings();
-    if (Platform.OS !== "web" && Platform.OS !== "android" && settings.app_lock === 1) {
-      const result = await LocalAuthentication.authenticateAsync();
-      setAuthenticated(result.success);
-    } else setAuthenticated(true);
-  }
+  const backgroundedAt = useRef<number | null>(null);
+  const isAuthenticating = useRef(false);
 
   async function getSettings() {
     const result = await db.getAllAsync<UserSettings>(`SELECT * FROM settings`);
     return result[0];
+  }
+
+  async function authenticate() {
+    if (isAuthenticating.current) return; // läuft schon -> kein zweiter Dialog
+    isAuthenticating.current = true;
+    try {
+      const settings = await getSettings();
+      if (Platform.OS !== "web" && settings?.app_lock === 1) {
+        const result = await LocalAuthentication.authenticateAsync();
+        setAuthenticated(result.success);
+      } else {
+        setAuthenticated(true);
+      }
+    } finally {
+      isAuthenticating.current = false;
+    }
   }
 
   useEffect(() => {
@@ -67,12 +68,20 @@ export default function RootLayout() {
       const previousState = appState.current;
       appState.current = nextState;
 
-      if (nextState === "background") {
-        if (lockSuppression.current) return;
-        setAuthenticated(false);
-      } else if (previousState === "background" && nextState === "active") {
-        if (lockSuppression.current) return;
-        authenticate();
+      // Zeitpunkt merken, wann die App in den Hintergrund ging
+      if (nextState === "background" && backgroundedAt.current === null) {
+        backgroundedAt.current = Date.now();
+      }
+
+      // Zurück im Vordergrund: nur sperren, wenn es lange genug her ist
+      if (nextState === "active" && previousState !== "active") {
+        const since = backgroundedAt.current;
+        backgroundedAt.current = null;
+
+        if (since !== null && Date.now() - since > LOCK_AFTER_MS && !isAuthenticating.current) {
+          setAuthenticated(false);
+          authenticate();
+        }
       }
     });
 
@@ -81,7 +90,8 @@ export default function RootLayout() {
 
   useEffect(() => {
     const init = async () => {
-      await initDatabase().then(() => setDbReady(true));
+      await initDatabase();
+      setDbReady(true);
       await authenticate();
     };
 
@@ -92,7 +102,7 @@ export default function RootLayout() {
 
   if (!isAuthenticated) {
     return (
-      <ThemedView style={{ flex: 1, justifyContent: "center", alignItems: "center", position: "absolute", inset: 0 }}>
+      <ThemedView style={{ flex: 1, justifyContent: "center", alignItems: "center" }}>
         <AnimatedSplashOverlay />
         <ThemedText>App gesperrt!</ThemedText>
         <Button title="Entsperren" onPress={authenticate} />
@@ -101,60 +111,27 @@ export default function RootLayout() {
   }
 
   return (
-    <>
-      {/* {!isAuthenticated && (
-        <ThemedView
-          style={{
-            flex: 1,
-            justifyContent: "center",
-            alignItems: "center",
-            position: "absolute",
-            inset: 0,
-            zIndex: 1000,
+    <KeyboardProvider>
+      <AnimatedSplashOverlay />
+      <Stack screenOptions={{ headerShown: false }}>
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen
+          name="new_person"
+          options={{
+            presentation: "fullScreenModal",
+            fullScreenGestureEnabled: true,
+            gestureDirection: "vertical",
           }}
-        >
-          <AnimatedSplashOverlay />
-          <ThemedText>App gesperrt!</ThemedText>
-          <Button title="Entsperren" onPress={authenticate} />
-        </ThemedView>
-      )} */}
-      <KeyboardProvider>
-        <AnimatedSplashOverlay />
-
-        <Stack screenOptions={{ headerShown: false }}>
-          <Stack.Screen
-            name="(tabs)"
-            options={
-              {
-                // gestureDirection: "vertical",
-              }
-            }
-          />
-          <Stack.Screen
-            name="new_person"
-            options={{
-              presentation: "fullScreenModal",
-              // fullScreenGestureEnabled: true,
-              // gestureDirection: "vertical",
-            }}
-          />
-          <Stack.Screen
-            name="persons/[id]"
-            options={{
-              presentation: "fullScreenModal",
-              // fullScreenGestureEnabled: true,
-              // gestureDirection: "vertical",
-            }}
-          />
-          <Stack.Screen
-            name="persons/[id]/[videoID]/index"
-            options={{
-              presentation: "modal",
-              gestureDirection: "vertical",
-            }}
-          />
-        </Stack>
-      </KeyboardProvider>
-    </>
+        />
+        <Stack.Screen
+          name="persons/[id]"
+          options={{
+            presentation: "fullScreenModal",
+            fullScreenGestureEnabled: true,
+            gestureDirection: "vertical",
+          }}
+        />
+      </Stack>
+    </KeyboardProvider>
   );
 }
