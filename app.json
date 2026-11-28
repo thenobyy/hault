@@ -22,6 +22,7 @@
     },
     "android": {
       "package": "com.anonymous.hault",
+      "icon": "./assets/images/icon.png",
       "adaptiveIcon": {
         "backgroundColor": "#8c2929",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
