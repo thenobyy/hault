@@ -51,7 +51,7 @@ export default function RootLayout() {
 
   async function authenticate() {
     settings = await getSettings();
-    if (Platform.OS !== "web" && settings.app_lock === 1) {
+    if (Platform.OS !== "web" && Platform.OS !== "android" && settings.app_lock === 1) {
       const result = await LocalAuthentication.authenticateAsync();
       setAuthenticated(result.success);
     } else setAuthenticated(true);
