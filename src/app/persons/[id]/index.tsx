@@ -581,7 +581,8 @@ export default function Persons() {
             />
 
             <ImageView
-              images={galaryImages.filter((type) => type.type == "image")}
+              // images={galaryImages.filter((type) => type.type == "image")}
+              images={galaryImages}
               imageIndex={selectedIndex}
               visible={isVisible}
               onRequestClose={() => setIsVisible(false)}
